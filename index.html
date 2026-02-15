@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#1a1a2e">
+    <title>GuestListr — Wedding Invitation Manager</title>
+    <meta name="description"
+        content="A modern wedding guest list manager. Import, merge, track invitations and share via WhatsApp.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap"
+        rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://unpkg.com/libphonenumber-js@1.10.44/bundle/libphonenumber-js.min.js"></script>
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+    <div id="app">
+
+        <!-- ─── HEADER ─── -->
+        <header id="main-header">
+            <h1 class="logo">Guest<span>Listr</span></h1>
+            <div class="header-right">
+                <select id="country-select" title="Default country code">
+                    <option value="IN" selected>IN +91</option>
+                    <option value="US">US +1</option>
+                    <option value="GB">UK +44</option>
+                    <option value="AE">AE +971</option>
+                    <option value="CA">CA +1</option>
+                    <option value="AU">AU +61</option>
+                </select>
+                <button class="icon-btn" id="btn-clear-data" title="Clear all data">
+                    <svg viewBox="0 0 24 24" width="16" height="16">
+                        <polyline points="3 6 5 6 21 6" fill="none" stroke="currentColor" stroke-width="2" />
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
+                            fill="none" stroke="currentColor" stroke-width="2" />
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- ─── DASHBOARD ─── -->
+        <section id="dashboard">
+            <div class="rings-row">
+                <div class="ring-card" data-filter="online" title="Tap to filter Online">
+                    <div class="ring-wrap">
+                        <svg viewBox="0 0 120 120" class="ring-svg">
+                            <circle cx="60" cy="60" r="48" class="ring-bg" />
+                            <circle cx="60" cy="60" r="48" class="ring-fg ring-online" id="ring-online" />
+                        </svg>
+                        <div class="ring-center">
+                            <span class="ring-num" id="count-online">0</span>
+                            <span class="ring-pct" id="pct-online">0%</span>
+                        </div>
+                    </div>
+                    <span class="ring-title">Online</span>
+                </div>
+                <div class="ring-card" data-filter="offline" title="Tap to filter Offline">
+                    <div class="ring-wrap">
+                        <svg viewBox="0 0 120 120" class="ring-svg">
+                            <circle cx="60" cy="60" r="48" class="ring-bg" />
+                            <circle cx="60" cy="60" r="48" class="ring-fg ring-offline" id="ring-offline" />
+                        </svg>
+                        <div class="ring-center">
+                            <span class="ring-num" id="count-offline">0</span>
+                            <span class="ring-pct" id="pct-offline">0%</span>
+                        </div>
+                    </div>
+                    <span class="ring-title">Offline</span>
+                </div>
+                <div class="ring-card" data-filter="none" title="Tap to filter No Invite">
+                    <div class="ring-wrap">
+                        <svg viewBox="0 0 120 120" class="ring-svg">
+                            <circle cx="60" cy="60" r="48" class="ring-bg" />
+                            <circle cx="60" cy="60" r="48" class="ring-fg ring-none" id="ring-none" />
+                        </svg>
+                        <div class="ring-center">
+                            <span class="ring-num" id="count-none">0</span>
+                            <span class="ring-pct" id="pct-none">0%</span>
+                        </div>
+                    </div>
+                    <span class="ring-title">No Invite</span>
+                </div>
+            </div>
+            <div class="stats-row">
+                <div class="stat-chip"><span class="stat-n" id="stat-total">0</span> Total</div>
+                <div class="stat-chip"><span class="stat-n" id="stat-merged">0</span> Merged</div>
+                <div class="stat-chip"><span class="stat-n" id="stat-files">0</span> Files</div>
+            </div>
+        </section>
+
+        <!-- ─── SEARCH + FILTER ─── -->
+        <section id="controls">
+            <div class="search-box">
+                <svg viewBox="0 0 24 24" width="14" height="14">
+                    <circle cx="11" cy="11" r="8" fill="none" stroke="currentColor" stroke-width="2" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" stroke="currentColor" stroke-width="2" />
+                </svg>
+                <input type="text" id="search-input" placeholder="Search name, phone, email...">
+            </div>
+            <div class="pills" id="filter-pills">
+                <button class="pill active" data-f="all">All</button>
+                <!-- Use CSS colored circles instead of emojis that might not render -->
+                <button class="pill pill-online" data-f="online"><span class="dot-inline dot-i-green"></span>
+                    Online</button>
+                <button class="pill pill-offline" data-f="offline"><span class="dot-inline dot-i-yellow"></span>
+                    Offline</button>
+                <button class="pill pill-none" data-f="none"><span class="dot-inline dot-i-red"></span> None</button>
+                <button class="pill" data-f="vip">VIP</button>
+            </div>
+            <!-- Name filter bar -->
+            <div class="name-filter-row" id="name-filter-row" style="display:none">
+                <div class="name-filter-bar">
+                    <span class="nf-label">Hide:</span>
+                    <div class="nf-chips" id="nf-chips"></div>
+                    <button class="nf-add-btn" id="btn-add-name-filter">+ Add</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ─── EMPTY STATE ─── -->
+        <section id="empty-state">
+            <div class="empty-inner">
+                <div class="empty-icon">
+                    <svg viewBox="0 0 64 64" width="64" height="64">
+                        <rect x="8" y="16" width="48" height="36" rx="4" fill="none" stroke="#ccc" stroke-width="2.5" />
+                        <polyline points="8 20 32 38 56 20" fill="none" stroke="#ccc" stroke-width="2.5" />
+                    </svg>
+                </div>
+                <h2>Welcome to GuestListr</h2>
+                <p>Import CSV or vCard files to manage your guest list</p>
+                <button class="btn-gold" id="btn-import-empty">+ Import Files</button>
+            </div>
+        </section>
+
+        <!-- ─── CONTACT LIST ─── -->
+        <section id="list-section" style="display:none">
+            <div class="list-header">
+                <span id="list-count">0 contacts</span>
+                <div class="list-actions">
+                    <button class="btn-sm" id="btn-toggle-name-filter">
+                        <svg viewBox="0 0 24 24" width="12" height="12">
+                            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" fill="none"
+                                stroke="currentColor" stroke-width="2" />
+                        </svg>
+                        Filter
+                    </button>
+                    <button class="btn-sm" id="btn-select-all">Select All</button>
+                </div>
+            </div>
+            <div id="contact-list"></div>
+            <div id="load-more-wrap" style="display:none">
+                <button class="btn-load" id="btn-load-more">Load More</button>
+            </div>
+        </section>
+
+        <!-- ─── BOTTOM NAV ─── -->
+        <nav id="bottom-nav">
+            <button class="nav-btn" id="btn-import">
+                <svg viewBox="0 0 24 24" class="nav-ico">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" fill="none" stroke="currentColor"
+                        stroke-width="2" />
+                    <polyline points="17 8 12 3 7 8" fill="none" stroke="currentColor" stroke-width="2" />
+                    <line x1="12" y1="3" x2="12" y2="15" stroke="currentColor" stroke-width="2" />
+                </svg>
+                <span>Import</span>
+            </button>
+            <button class="nav-btn" id="btn-invite">
+                <svg viewBox="0 0 24 24" class="nav-ico">
+                    <path d="M22 2L11 13" fill="none" stroke="currentColor" stroke-width="2" />
+                    <polygon points="22 2 15 22 11 13 2 9 22 2" fill="none" stroke="currentColor" stroke-width="2" />
+                </svg>
+                <span>Invite</span>
+            </button>
+            <button class="nav-btn" id="btn-media">
+                <svg viewBox="0 0 24 24" class="nav-ico">
+                    <rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor"
+                        stroke-width="2" />
+                    <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" />
+                    <polyline points="21 15 16 10 5 21" fill="none" stroke="currentColor" stroke-width="2" />
+                </svg>
+                <span>Media</span>
+            </button>
+            <button class="nav-btn" id="btn-export">
+                <svg viewBox="0 0 24 24" class="nav-ico">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" fill="none" stroke="currentColor"
+                        stroke-width="2" />
+                    <polyline points="7 10 12 15 17 10" fill="none" stroke="currentColor" stroke-width="2" />
+                    <line x1="12" y1="15" x2="12" y2="3" stroke="currentColor" stroke-width="2" />
+                </svg>
+                <span>Export</span>
+            </button>
+        </nav>
+
+        <!-- Hidden file input -->
+        <input type="file" id="file-input" multiple accept=".csv,.vcf,.vcard" hidden>
+
+        <!-- ═══ MODALS ═══ -->
+
+        <!-- Media Modal -->
+        <div class="modal-overlay" id="modal-media">
+            <div class="modal-box">
+                <div class="modal-top">
+                    <h3>Invite Media</h3><button class="modal-x" data-close>&times;</button>
+                </div>
+                <label class="field-label">PDF Invitation</label>
+                <div class="media-input-group">
+                    <input class="field-input" type="text" id="inp-pdf-url" placeholder="Paste shareable URL...">
+                    <label class="file-pick-btn" for="inp-pdf-file">Browse</label>
+                    <input type="file" id="inp-pdf-file" accept=".pdf" hidden>
+                </div>
+                <div class="media-file-name" id="pdf-file-name"></div>
+
+                <label class="field-label">Video Invitation</label>
+                <div class="media-input-group">
+                    <input class="field-input" type="text" id="inp-video-url" placeholder="Paste shareable URL...">
+                    <label class="file-pick-btn" for="inp-video-file">Browse</label>
+                    <input type="file" id="inp-video-file" accept="video/*" hidden>
+                </div>
+                <div class="media-file-name" id="video-file-name"></div>
+
+                <div class="hint-box">
+                    <strong>Tip:</strong> For WhatsApp sharing, use shareable links (Google Drive, YouTube). Local files
+                    can only be previewed here.
+                </div>
+                <button class="btn-gold w100" id="btn-save-media">Save</button>
+            </div>
+        </div>
+
+        <!-- Export Modal -->
+        <div class="modal-overlay" id="modal-export">
+            <div class="modal-box">
+                <div class="modal-top">
+                    <h3>Export Data</h3><button class="modal-x" data-close>&times;</button>
+                </div>
+                <button class="btn-outline w100 mb8" id="exp-csv">Export CSV</button>
+                <button class="btn-outline w100 mb8" id="exp-txt">Export Summary</button>
+                <button class="btn-outline w100" id="exp-json">Export Backup</button>
+            </div>
+        </div>
+
+        <!-- Share / WhatsApp Modal -->
+        <div class="modal-overlay" id="modal-share">
+            <div class="modal-box modal-share-box">
+                <div class="modal-top">
+                    <h3>WhatsApp Invite</h3><button class="modal-x" data-close>&times;</button>
+                </div>
+
+                <div class="share-mode-tabs">
+                    <button class="share-tab active" data-mode="one">One by One</button>
+                    <button class="share-tab" data-mode="bulk">Bulk Send</button>
+                    <button class="share-tab" data-mode="copy">Copy All</button>
+                </div>
+
+                <!-- One-by-one mode -->
+                <div class="share-panel" id="share-panel-one">
+                    <div class="share-progress-bar">
+                        <div class="share-progress-fill" id="share-bar-fill"></div>
+                    </div>
+                    <div class="share-status">
+                        <span>Sending: <strong id="share-current-name">-</strong></span>
+                        <span><span id="share-idx">0</span>/<span id="share-total">0</span></span>
+                    </div>
+                    <div class="share-list-preview" id="share-list-preview"></div>
+                    <label class="field-label">Message Template</label>
+                    <textarea class="field-input" id="inp-template" rows="3"></textarea>
+                    <div class="template-chips">
+                        <span class="t-chip" data-v="{{primaryName}}">{{primaryName}}</span>
+                        <span class="t-chip" data-v="{{pdfLink}}">{{pdfLink}}</span>
+                        <span class="t-chip" data-v="{{videoLink}}">{{videoLink}}</span>
+                    </div>
+                    <div class="share-btns">
+                        <button class="btn-outline" id="share-prev">Prev</button>
+                        <button class="btn-gold" id="share-send">Send & Next</button>
+                    </div>
+                </div>
+
+                <!-- Bulk mode: rapid-send list with individual buttons -->
+                <div class="share-panel hidden" id="share-panel-bulk">
+                    <p class="hint">Tap "Send" on each contact. Each tap opens WhatsApp — send it and come back to tap
+                        the next one. Fast and works on all browsers!</p>
+                    <div class="bulk-progress-bar">
+                        <div class="bulk-progress-fill" id="bulk-bar-fill"></div>
+                    </div>
+                    <div class="bulk-progress">
+                        <span id="bulk-status"><strong id="bulk-sent">0</strong> / <strong id="bulk-count">0</strong>
+                            sent</span>
+                    </div>
+                    <div class="bulk-list" id="bulk-send-list">
+                        <!-- JS fills this with per-contact send buttons -->
+                    </div>
+                </div>
+
+                <!-- Copy mode -->
+                <div class="share-panel hidden" id="share-panel-copy">
+                    <p class="hint">Copy all phone numbers or the full message to clipboard.</p>
+                    <button class="btn-outline w100 mb8" id="btn-copy-numbers">Copy All Phone Numbers</button>
+                    <button class="btn-outline w100 mb8" id="btn-copy-message">Copy Message Template</button>
+                    <button class="btn-outline w100" id="btn-copy-list">Copy Full List (Name + Phone)</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Duplicate File Modal -->
+        <div class="modal-overlay" id="modal-dup">
+            <div class="modal-box">
+                <div class="modal-top">
+                    <h3>Duplicate File</h3><button class="modal-x" data-close>&times;</button>
+                </div>
+                <p id="dup-msg"></p>
+                <div class="share-btns mt12">
+                    <button class="btn-outline" id="dup-skip">Skip</button>
+                    <button class="btn-gold" id="dup-merge">Import Anyway</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Name Filter Modal -->
+        <div class="modal-overlay" id="modal-name-filter">
+            <div class="modal-box">
+                <div class="modal-top">
+                    <h3>Hide by Name</h3><button class="modal-x" data-close>&times;</button>
+                </div>
+                <p class="hint">Contacts matching this name will be hidden.</p>
+                <input class="field-input" type="text" id="inp-name-filter" placeholder="e.g. Unknown, Spam...">
+                <button class="btn-gold w100 mt12" id="btn-apply-name-filter">Add Filter</button>
+            </div>
+        </div>
+
+        <!-- Clear Confirm Modal -->
+        <div class="modal-overlay" id="modal-clear">
+            <div class="modal-box">
+                <div class="modal-top">
+                    <h3>Clear All Data</h3><button class="modal-x" data-close>&times;</button>
+                </div>
+                <p>Permanently delete all contacts and settings?</p>
+                <div class="share-btns mt12">
+                    <button class="btn-outline" id="clear-cancel">Cancel</button>
+                    <button class="btn-danger" id="clear-confirm">Delete All</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+    <script src="app.js"></script>
+</body>
+
+</html>
