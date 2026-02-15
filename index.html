@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#1a1a2e">
+    <meta name="theme-color" content="#0f0f1a">
     <title>GuestListr — Wedding Invitation Manager</title>
     <meta name="description"
         content="A modern wedding guest list manager. Import, merge, track invitations and share via WhatsApp.">
@@ -14,6 +14,7 @@
         rel="stylesheet">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
     <script src="https://unpkg.com/libphonenumber-js@1.10.44/bundle/libphonenumber-js.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
     <link rel="stylesheet" href="styles.css">
 </head>
 
@@ -71,6 +72,19 @@
                     </div>
                     <span class="ring-title">Offline</span>
                 </div>
+                <div class="ring-card" data-filter="both" title="Tap to filter Both">
+                    <div class="ring-wrap">
+                        <svg viewBox="0 0 120 120" class="ring-svg">
+                            <circle cx="60" cy="60" r="48" class="ring-bg" />
+                            <circle cx="60" cy="60" r="48" class="ring-fg ring-both" id="ring-both" />
+                        </svg>
+                        <div class="ring-center">
+                            <span class="ring-num" id="count-both">0</span>
+                            <span class="ring-pct" id="pct-both">0%</span>
+                        </div>
+                    </div>
+                    <span class="ring-title">Both</span>
+                </div>
                 <div class="ring-card" data-filter="none" title="Tap to filter No Invite">
                     <div class="ring-wrap">
                         <svg viewBox="0 0 120 120" class="ring-svg">
@@ -89,6 +103,7 @@
                 <div class="stat-chip"><span class="stat-n" id="stat-total">0</span> Total</div>
                 <div class="stat-chip"><span class="stat-n" id="stat-merged">0</span> Merged</div>
                 <div class="stat-chip"><span class="stat-n" id="stat-files">0</span> Files</div>
+                <div class="stat-chip stat-sent-chip"><span class="stat-n" id="stat-sent">0</span> Sent</div>
             </div>
         </section>
 
@@ -103,13 +118,15 @@
             </div>
             <div class="pills" id="filter-pills">
                 <button class="pill active" data-f="all">All</button>
-                <!-- Use CSS colored circles instead of emojis that might not render -->
                 <button class="pill pill-online" data-f="online"><span class="dot-inline dot-i-green"></span>
                     Online</button>
                 <button class="pill pill-offline" data-f="offline"><span class="dot-inline dot-i-yellow"></span>
                     Offline</button>
+                <button class="pill pill-both" data-f="both"><span class="dot-inline dot-i-blue"></span>
+                    Both</button>
                 <button class="pill pill-none" data-f="none"><span class="dot-inline dot-i-red"></span> None</button>
-                <button class="pill" data-f="vip">VIP</button>
+                <button class="pill pill-sent" data-f="sent">✓ Sent</button>
+                <button class="pill pill-unsent" data-f="unsent">○ Unsent</button>
             </div>
             <!-- Name filter bar -->
             <div class="name-filter-row" id="name-filter-row" style="display:none">
@@ -126,8 +143,10 @@
             <div class="empty-inner">
                 <div class="empty-icon">
                     <svg viewBox="0 0 64 64" width="64" height="64">
-                        <rect x="8" y="16" width="48" height="36" rx="4" fill="none" stroke="#ccc" stroke-width="2.5" />
-                        <polyline points="8 20 32 38 56 20" fill="none" stroke="#ccc" stroke-width="2.5" />
+                        <rect x="8" y="16" width="48" height="36" rx="4" fill="none" stroke="currentColor"
+                            stroke-width="2.5" opacity=".3" />
+                        <polyline points="8 20 32 38 56 20" fill="none" stroke="currentColor" stroke-width="2.5"
+                            opacity=".3" />
                     </svg>
                 </div>
                 <h2>Welcome to GuestListr</h2>
@@ -236,6 +255,7 @@
                 <div class="modal-top">
                     <h3>Export Data</h3><button class="modal-x" data-close>&times;</button>
                 </div>
+                <button class="btn-outline w100 mb8" id="exp-xlsx">📊 Export Excel (Multi-Sheet)</button>
                 <button class="btn-outline w100 mb8" id="exp-csv">Export CSV</button>
                 <button class="btn-outline w100 mb8" id="exp-txt">Export Summary</button>
                 <button class="btn-outline w100" id="exp-json">Export Backup</button>
@@ -278,10 +298,10 @@
                     </div>
                 </div>
 
-                <!-- Bulk mode: rapid-send list with individual buttons -->
+                <!-- Bulk mode -->
                 <div class="share-panel hidden" id="share-panel-bulk">
                     <p class="hint">Tap "Send" on each contact. Each tap opens WhatsApp — send it and come back to tap
-                        the next one. Fast and works on all browsers!</p>
+                        the next one. Contacts are auto-marked as sent!</p>
                     <div class="bulk-progress-bar">
                         <div class="bulk-progress-fill" id="bulk-bar-fill"></div>
                     </div>
@@ -289,9 +309,7 @@
                         <span id="bulk-status"><strong id="bulk-sent">0</strong> / <strong id="bulk-count">0</strong>
                             sent</span>
                     </div>
-                    <div class="bulk-list" id="bulk-send-list">
-                        <!-- JS fills this with per-contact send buttons -->
-                    </div>
+                    <div class="bulk-list" id="bulk-send-list"></div>
                 </div>
 
                 <!-- Copy mode -->

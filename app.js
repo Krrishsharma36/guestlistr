@@ -1,6 +1,6 @@
 /**
- * GuestListr v4 — Complete Application Logic
- * Compact UI, bulk WhatsApp, CSS dots, copy features
+ * GuestListr v5 — Complete Application Logic
+ * Compact UI, bulk WhatsApp, invite sent tracker, no VIP
  */
 
 // ═══ STATE ═══
@@ -59,7 +59,7 @@ function wireEvents() {
     // Select All (toggle all visible to online)
     el('btn-select-all').onclick = () => {
         const arr = getFiltered();
-        const allOnline = arr.every(c => c.status === 'online');
+        const allOnline = arr.every(c => c.status === 'online' || c.status === 'both');
         arr.forEach(c => { c.status = allOnline ? 'none' : 'online'; });
         saveState();
         refresh();
@@ -101,6 +101,7 @@ function wireEvents() {
     };
 
     // Export
+    el('exp-xlsx').onclick = () => { exportXLSX(); closeModal('modal-export'); };
     el('exp-csv').onclick = () => { exportCSV(); closeModal('modal-export'); };
     el('exp-txt').onclick = () => { exportTXT(); closeModal('modal-export'); };
     el('exp-json').onclick = () => { exportJSON(); closeModal('modal-export'); };
@@ -279,7 +280,7 @@ async function parseVCard(file) {
 
 // ═══ NORMALIZE & MERGE ═══
 function normalizePhone(raw) {
-    let cleaned = raw.replace(/[\s\-\(\)\.\/\\,;]/g, '');
+    let cleaned = raw.replace(/[\s\-\(\)\.\\/\\,;]/g, '');
     try {
         const p = libphonenumber.parsePhoneNumber(cleaned, defaultCountry);
         if (p && p.isValid()) return { key: p.format('E.164'), display: p.formatInternational(), ok: true };
@@ -297,7 +298,7 @@ function addContact(name, phone, email) {
         contacts[key] = {
             id: key, primaryName: name || 'Unknown',
             names: [name].filter(Boolean), emails: [email].filter(Boolean), phones: [phone],
-            display: norm.display, verified: norm.ok, status: 'none', vip: false, sources: 1
+            display: norm.display, verified: norm.ok, status: 'none', sent: false, sources: 1
         };
     } else {
         const c = contacts[key];
@@ -316,20 +317,31 @@ function refresh() { renderDashboard(); renderList(); renderNameFilterChips(); }
 function renderDashboard() {
     const arr = Object.values(contacts);
     const total = arr.length;
-    const counts = { online: 0, offline: 0, none: 0 };
-    arr.forEach(c => { if (counts[c.status] !== undefined) counts[c.status]++; });
-    setRing('ring-online', counts.online, total);
-    setRing('ring-offline', counts.offline, total);
-    setRing('ring-none', counts.none, total);
-    setText('count-online', counts.online);
-    setText('count-offline', counts.offline);
-    setText('count-none', counts.none);
-    setText('pct-online', total ? Math.round(counts.online / total * 100) + '%' : '0%');
-    setText('pct-offline', total ? Math.round(counts.offline / total * 100) + '%' : '0%');
-    setText('pct-none', total ? Math.round(counts.none / total * 100) + '%' : '0%');
+    const raw = { online: 0, offline: 0, both: 0, none: 0 };
+    let sentCount = 0;
+    arr.forEach(c => {
+        if (raw[c.status] !== undefined) raw[c.status]++;
+        if (c.sent) sentCount++;
+    });
+    // Online/Offline display counts include 'both' contacts
+    const dispOnline = raw.online + raw.both;
+    const dispOffline = raw.offline + raw.both;
+    setRing('ring-online', dispOnline, total);
+    setRing('ring-offline', dispOffline, total);
+    setRing('ring-both', raw.both, total);
+    setRing('ring-none', raw.none, total);
+    setText('count-online', dispOnline);
+    setText('count-offline', dispOffline);
+    setText('count-both', raw.both);
+    setText('count-none', raw.none);
+    setText('pct-online', total ? Math.round(dispOnline / total * 100) + '%' : '0%');
+    setText('pct-offline', total ? Math.round(dispOffline / total * 100) + '%' : '0%');
+    setText('pct-both', total ? Math.round(raw.both / total * 100) + '%' : '0%');
+    setText('pct-none', total ? Math.round(raw.none / total * 100) + '%' : '0%');
     setText('stat-total', total);
     setText('stat-merged', mergeCount);
     setText('stat-files', importedFileKeys.length);
+    setText('stat-sent', sentCount);
 }
 
 function setRing(id, count, total) {
@@ -361,8 +373,16 @@ function renderList() {
 
 function getFiltered() {
     return Object.values(contacts).filter(c => {
-        if (currentFilter === 'vip' && !c.vip) return false;
-        if (currentFilter !== 'all' && currentFilter !== 'vip' && c.status !== currentFilter) return false;
+        // Sent/unsent filters
+        if (currentFilter === 'sent' && !c.sent) return false;
+        if (currentFilter === 'unsent' && c.sent) return false;
+        // Status filters
+        if (currentFilter !== 'all' && currentFilter !== 'sent' && currentFilter !== 'unsent') {
+            if (currentFilter === 'online' && c.status !== 'online' && c.status !== 'both') return false;
+            if (currentFilter === 'offline' && c.status !== 'offline' && c.status !== 'both') return false;
+            if (currentFilter === 'both' && c.status !== 'both') return false;
+            if (currentFilter === 'none' && c.status !== 'none') return false;
+        }
         if (nameFilters.length && nameFilters.some(nf => c.primaryName.toLowerCase().includes(nf))) return false;
         if (!searchQuery) return true;
         const hay = (c.primaryName + ' ' + c.names.join(' ') + ' ' + c.id + ' ' + c.display + ' ' + c.emails.join(' ')).toLowerCase();
@@ -372,15 +392,31 @@ function getFiltered() {
 
 function buildCard(c) {
     const card = document.createElement('div');
-    card.className = 'c-card' + (c.vip ? ' vip' : '');
+    card.className = 'c-card';
     card.setAttribute('data-status', c.status);
+    if (c.sent) card.classList.add('is-sent');
 
     const left = document.createElement('div');
     left.className = 'c-left';
+
+    const nameRow = document.createElement('div');
+    nameRow.className = 'c-name-row';
+
     const nm = document.createElement('div');
     nm.className = 'c-name';
-    nm.textContent = (c.vip ? '* ' : '') + c.primaryName;
-    left.appendChild(nm);
+    nm.textContent = c.primaryName;
+    nameRow.appendChild(nm);
+
+    // Sent badge
+    if (c.sent) {
+        const sentBadge = document.createElement('span');
+        sentBadge.className = 'c-sent-badge';
+        sentBadge.innerHTML = '✓ Sent';
+        nameRow.appendChild(sentBadge);
+    }
+
+    left.appendChild(nameRow);
+
     const ph = document.createElement('div');
     ph.className = 'c-phone';
     let bHTML = c.display;
@@ -390,16 +426,73 @@ function buildCard(c) {
     left.appendChild(ph);
     card.appendChild(left);
 
+    // Right side: sent toggle + status dots
+    const right = document.createElement('div');
+    right.className = 'c-right';
+
+    // Manual sent toggle button
+    const sentBtn = document.createElement('button');
+    sentBtn.className = 'sent-toggle' + (c.sent ? ' active' : '');
+    sentBtn.title = c.sent ? 'Mark as unsent' : 'Mark as sent';
+    sentBtn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14"><polyline points="20 6 9 17 4 12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    sentBtn.onclick = ev => {
+        ev.stopPropagation();
+        c.sent = !c.sent;
+        saveState(); refresh();
+        toast(c.sent ? 'Marked as sent' : 'Marked as unsent');
+    };
+    right.appendChild(sentBtn);
+
     const dots = document.createElement('div');
     dots.className = 'c-dots';
-    ['online', 'offline', 'none'].forEach(s => {
-        const d = document.createElement('div');
-        d.className = `dot dot-${s}` + (c.status === s ? ' on' : '');
-        d.onclick = ev => { ev.stopPropagation(); c.status = s; saveState(); refresh(); };
-        dots.appendChild(d);
-    });
-    card.appendChild(dots);
-    card.onclick = () => { c.vip = !c.vip; saveState(); renderList(); };
+
+    // Helper: is this type active for the current status?
+    const isOn = (type) => {
+        if (c.status === 'both') return type === 'online' || type === 'offline';
+        return c.status === type;
+    };
+
+    // Online dot
+    const dOnline = document.createElement('div');
+    dOnline.className = 'dot dot-online' + (isOn('online') ? ' on' : '');
+    dOnline.title = 'Online invite';
+    dOnline.onclick = ev => {
+        ev.stopPropagation();
+        if (c.status === 'both') c.status = 'offline';
+        else if (c.status === 'online') c.status = 'none';
+        else if (c.status === 'offline') c.status = 'both';
+        else c.status = 'online';
+        saveState(); refresh();
+    };
+    dots.appendChild(dOnline);
+
+    // Offline dot
+    const dOffline = document.createElement('div');
+    dOffline.className = 'dot dot-offline' + (isOn('offline') ? ' on' : '');
+    dOffline.title = 'Offline invite';
+    dOffline.onclick = ev => {
+        ev.stopPropagation();
+        if (c.status === 'both') c.status = 'online';
+        else if (c.status === 'offline') c.status = 'none';
+        else if (c.status === 'online') c.status = 'both';
+        else c.status = 'offline';
+        saveState(); refresh();
+    };
+    dots.appendChild(dOffline);
+
+    // None dot (resets to none)
+    const dNone = document.createElement('div');
+    dNone.className = 'dot dot-none' + (c.status === 'none' ? ' on' : '');
+    dNone.title = 'No invite';
+    dNone.onclick = ev => {
+        ev.stopPropagation();
+        c.status = 'none';
+        saveState(); refresh();
+    };
+    dots.appendChild(dNone);
+
+    right.appendChild(dots);
+    card.appendChild(right);
     return card;
 }
 
@@ -410,7 +503,7 @@ function renderNameFilterChips() {
     nameFilters.forEach((nf, i) => {
         const chip = document.createElement('span');
         chip.className = 'nf-chip';
-        chip.textContent = nf + ' x';
+        chip.textContent = nf + ' ×';
         chip.onclick = () => { nameFilters.splice(i, 1); saveState(); renderNameFilterChips(); renderList(); };
         c.appendChild(chip);
     });
@@ -422,7 +515,7 @@ let shareList = [];
 let shareIdx = 0;
 
 function openShareModal() {
-    shareList = Object.values(contacts).filter(c => c.status === 'online');
+    shareList = Object.values(contacts).filter(c => c.status === 'online' || c.status === 'both');
     if (!shareList.length) { toast('No Online contacts'); return; }
     shareIdx = 0;
     bulkSentSet = new Set();
@@ -446,7 +539,7 @@ function renderShareListPreview(containerId) {
     shareList.forEach((ct, i) => {
         const item = document.createElement('div');
         item.className = 'share-item' + (i < shareIdx ? ' done' : '') + (i === shareIdx ? ' current' : '');
-        item.innerHTML = `<span>${ct.primaryName}</span><span>${ct.display}</span>`;
+        item.innerHTML = `<span>${ct.primaryName}</span><span>${ct.display}${ct.sent ? ' ✓' : ''}</span>`;
         c.appendChild(item);
     });
 }
@@ -476,13 +569,17 @@ function shareSendNext() {
     const msg = buildMessage(c);
     const phone = c.id.replace('+', '');
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
+    // Auto-mark as sent
+    c.sent = true;
     shareIdx++;
+    saveState();
     updateShareUI();
+    refresh();
 }
 
 function sharePrev() { if (shareIdx > 0) { shareIdx--; updateShareUI(); } }
 
-// ── Bulk Send: per-contact Send buttons (each click = user gesture = no popup block) ──
+// ── Bulk Send: per-contact Send buttons ──
 let bulkSentSet = new Set();
 
 function renderBulkList() {
@@ -495,13 +592,13 @@ function renderBulkList() {
 
         const info = document.createElement('div');
         info.className = 'br-info';
-        info.innerHTML = `<div class="br-name">${c.primaryName}</div><div class="br-phone">${c.display}</div>`;
+        info.innerHTML = `<div class="br-name">${c.primaryName}</div><div class="br-phone">${c.display}${c.sent ? ' <span class="br-sent-tag">✓</span>' : ''}</div>`;
         row.appendChild(info);
 
         if (bulkSentSet.has(i)) {
             const done = document.createElement('span');
             done.className = 'br-done';
-            done.textContent = 'Sent';
+            done.textContent = '✓ Sent';
             row.appendChild(done);
         } else {
             const btn = document.createElement('button');
@@ -512,9 +609,13 @@ function renderBulkList() {
                 const msg = buildMessage(c);
                 const phone = c.id.replace('+', '');
                 window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
+                // Auto-mark as sent
+                c.sent = true;
                 bulkSentSet.add(i);
+                saveState();
                 updateBulkProgress();
                 renderBulkList();
+                refresh();
                 // Auto-scroll to next unsent
                 const nextUnsent = container.querySelector('.bulk-row:not(.sent)');
                 if (nextUnsent) nextUnsent.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -546,10 +647,46 @@ function copyText(text) {
 }
 
 // ═══ EXPORT ═══
+function exportXLSX() {
+    const arr = Object.values(contacts);
+    if (!arr.length) return toast('No contacts');
+
+    const toRow = c => ({
+        Name: c.primaryName,
+        'All Names': c.names.join(' | '),
+        Phone: c.display,
+        Email: c.emails.join(' | '),
+        Status: c.status === 'both' ? 'Online + Offline' : c.status.charAt(0).toUpperCase() + c.status.slice(1),
+        'Invite Sent': c.sent ? 'Yes' : 'No',
+        Sources: c.sources
+    });
+
+    const sheets = [
+        { name: 'All Contacts', data: arr.map(toRow) },
+        { name: 'Online Invite', data: arr.filter(c => c.status === 'online' || c.status === 'both').map(toRow) },
+        { name: 'Offline Invite', data: arr.filter(c => c.status === 'offline' || c.status === 'both').map(toRow) },
+        { name: 'Both Invites', data: arr.filter(c => c.status === 'both').map(toRow) },
+        { name: 'No Invite', data: arr.filter(c => c.status === 'none').map(toRow) }
+    ];
+
+    const wb = XLSX.utils.book_new();
+    sheets.forEach(s => {
+        const ws = XLSX.utils.json_to_sheet(s.data.length ? s.data : [{ Name: '(empty)' }]);
+        const cols = Object.keys(s.data[0] || { Name: '' });
+        ws['!cols'] = cols.map(k => ({
+            wch: Math.max(k.length, ...s.data.map(r => String(r[k] || '').length)) + 2
+        }));
+        XLSX.utils.book_append_sheet(wb, ws, s.name);
+    });
+
+    XLSX.writeFile(wb, 'GuestListr.xlsx');
+    toast('Excel exported with ' + sheets.length + ' sheets');
+}
+
 function exportCSV() {
     const arr = Object.values(contacts);
     if (!arr.length) return toast('No contacts');
-    const data = arr.map(c => ({ Phone: c.display, Name: c.primaryName, AllNames: c.names.join(' | '), Emails: c.emails.join(' | '), Status: c.status, VIP: c.vip ? 'Yes' : '', Sources: c.sources }));
+    const data = arr.map(c => ({ Phone: c.display, Name: c.primaryName, AllNames: c.names.join(' | '), Emails: c.emails.join(' | '), Status: c.status, InviteSent: c.sent ? 'Yes' : 'No', Sources: c.sources }));
     dl(Papa.unparse(data), 'GuestListr.csv', 'text/csv');
     toast('CSV exported');
 }
@@ -558,11 +695,13 @@ function exportTXT() {
     const arr = Object.values(contacts);
     if (!arr.length) return toast('No contacts');
     let txt = 'GUESTLISTR SUMMARY\n\n';
-    ['online', 'offline', 'none'].forEach(s => {
+    const sentCount = arr.filter(c => c.sent).length;
+    txt += `INVITE SENT: ${sentCount} / ${arr.length}\n${'─'.repeat(30)}\n\n`;
+    ['online', 'offline', 'both', 'none'].forEach(s => {
         const g = arr.filter(c => c.status === s);
-        const lbl = s === 'online' ? 'ONLINE INVITE' : s === 'offline' ? 'OFFLINE INVITE' : 'NO INVITE';
+        const lbl = s === 'online' ? 'ONLINE INVITE' : s === 'offline' ? 'OFFLINE INVITE' : s === 'both' ? 'BOTH (ONLINE + OFFLINE)' : 'NO INVITE';
         txt += `${lbl} (${g.length})\n${'─'.repeat(30)}\n`;
-        g.forEach(c => txt += `  ${c.primaryName}  ${c.display}\n`);
+        g.forEach(c => txt += `  ${c.sent ? '✓' : '○'} ${c.primaryName}  ${c.display}\n`);
         txt += '\n';
     });
     dl(txt, 'GuestListr_Summary.txt', 'text/plain');
@@ -607,11 +746,14 @@ function loadState() {
     mergeCount = parseInt(localStorage.getItem('gl_merge')) || 0;
     try { const s = localStorage.getItem('gl_files'); if (s) importedFileKeys = JSON.parse(s); } catch (_) { }
     try { const s = localStorage.getItem('gl_namefilters'); if (s) nameFilters = JSON.parse(s); } catch (_) { }
+    // Migration: ensure all contacts have 'sent' field and remove old 'vip' field
     for (const k of Object.keys(contacts)) {
         const c = contacts[k];
         if (!Array.isArray(c.names)) c.names = c.names ? Array.from(c.names) : [];
         if (!Array.isArray(c.emails)) c.emails = c.emails ? Array.from(c.emails) : [];
         if (!Array.isArray(c.phones)) c.phones = c.phones ? Array.from(c.phones) : [];
+        if (c.sent === undefined) c.sent = false;
+        delete c.vip;
     }
 }
 
